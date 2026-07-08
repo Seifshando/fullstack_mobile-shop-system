@@ -1,0 +1,8 @@
+# تجاهل ملفات الـ Docker والسكربتات في المجلد الرئيسي
+docker/
+docker-compose.yml
+start_system.txt
+stop_system.txt
+
+# تجاهل أي ملفات .env قد تكون نسيتها في الـ root
+.env

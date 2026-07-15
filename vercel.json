@@ -1,0 +1,12 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "/mobile-shop-system/dist/main.js/$1"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/mobile-shop-web/$1"
+    }
+  ]
+}

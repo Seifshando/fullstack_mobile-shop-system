@@ -7,7 +7,7 @@ async function bootstrap() {
 
   // 🎯 تفعيل الـ CORS 
   app.enableCors({
-    origin: 'http://localhost:5000', 
+    origin: ['http://localhost:5000', "https://fullstack-mobile-shop-system-j4a1.vercel.app/"], 
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
     credentials: true,
   });

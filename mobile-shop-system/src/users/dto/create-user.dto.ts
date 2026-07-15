@@ -23,4 +23,9 @@ export class CreateUserDto {
   @IsNotEmpty({ message: 'المرتب الأساسي مطلوب' })
   @Min(0, { message: 'المرتب لا يمكن أن يكون بالسالب' })
   baseSalary!: number;
+
+  @IsNumber({}, { message: 'رصيد السلف يجب أن يكون رقماً' })
+  @IsOptional() // عشان لو الموظف معندوش سلفة ميضربش خطأ
+  @Min(0, { message: 'رصيد السلف لا يمكن أن يكون بالسالب' })
+  advanceBalance?: number;
 }

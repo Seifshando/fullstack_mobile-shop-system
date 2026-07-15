@@ -13,9 +13,11 @@ import * as bcrypt from 'bcrypt';
 @Injectable()
 export class UsersService {
   constructor(@InjectModel(User.name) private userModel: Model<UserDocument>) {}
-
+  
   async create(createUserDto: CreateUserDto): Promise<any> {
-    const { username, password, name, role, baseSalary } = createUserDto;
+    // ضيف advanceBalance هنا للـ destructuring
+    const { username, password, name, role, baseSalary, advanceBalance } =
+      createUserDto;
 
     const existingUser = await this.userModel.findOne({ username }).exec();
     if (existingUser) {
@@ -31,12 +33,11 @@ export class UsersService {
       name,
       role: role.toUpperCase(),
       baseSalary: baseSalary || 0,
-      advanceBalance: 0,
+      advanceBalance: advanceBalance || 0, // استخدم القيمة اللي جاية من الـ DTO
       totalSales: 0,
     });
 
     const savedUser = await newUser.save();
-
     const { passwordHash: _, ...userObj } = savedUser.toObject();
     return userObj;
   }
@@ -58,7 +59,10 @@ export class UsersService {
 
     if (updateUserDto.username) user.username = updateUserDto.username;
     if (updateUserDto.name) user.name = updateUserDto.name;
-    if (updateUserDto.baseSalary !== undefined) user.baseSalary = updateUserDto.baseSalary;
+    if (updateUserDto.baseSalary !== undefined)
+      user.baseSalary = updateUserDto.baseSalary;
+    if (updateUserDto.advanceBalance !== undefined)
+      user.advanceBalance = updateUserDto.advanceBalance;
 
     if (updateUserDto.role) {
       user.role = updateUserDto.role.toUpperCase();

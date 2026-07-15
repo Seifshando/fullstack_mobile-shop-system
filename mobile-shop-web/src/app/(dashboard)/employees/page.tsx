@@ -27,6 +27,7 @@ export default function EmployeesPage() {
     password: "",
     role: "EMPLOYEE",
     baseSalary: "", // 🎯 حقل المرتب في الفورم
+    advanceBalance: "",
   });
 
   const fetchUsers = async () => {
@@ -57,6 +58,10 @@ export default function EmployeesPage() {
         password: "",
         role: user.role,
         baseSalary: user.baseSalary ? user.baseSalary.toString() : "0",
+        advanceBalance:
+          user.advanceBalance !== undefined
+            ? user.advanceBalance.toString()
+            : "0",
       });
     } else {
       setEditingUser(null);
@@ -66,6 +71,7 @@ export default function EmployeesPage() {
         password: "",
         role: "EMPLOYEE",
         baseSalary: "0",
+        advanceBalance: "0",
       });
     }
     setIsModalOpen(true);
@@ -77,6 +83,7 @@ export default function EmployeesPage() {
       const payload = {
         ...formData,
         baseSalary: Number(formData.baseSalary),
+        advanceBalance: Number(formData.advanceBalance),
       };
 
       if (editingUser) {
@@ -157,7 +164,6 @@ export default function EmployeesPage() {
             </thead>
             <tbody className="divide-y divide-slate-800 text-slate-300 text-sm">
               {users.map((user) => {
-                // 🎯 معادلة حساب صافي القبض = (المرتب الأساسي + إجمالي المبيعات) - رصيد السلف الحالي
                 const netSalary =
                   (user.baseSalary || 0) +
                   (user.totalSales || 0) -
@@ -227,7 +233,6 @@ export default function EmployeesPage() {
         )}
       </div>
 
-      {/* الـ Modal */}
       {isModalOpen && (
         <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 z-50">
           <div className="bg-slate-900 border border-slate-800 w-full max-w-md rounded-2xl shadow-2xl overflow-hidden p-6 space-y-4">
@@ -286,21 +291,42 @@ export default function EmployeesPage() {
                 />
               </div>
 
-              {/* 🎯 إدخال وتعديل المرتب الأساسي */}
-              <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1.5">
-                  المرتب الأساسي شهرياً (ج.م):
-                </label>
-                <input
-                  type="number"
-                  required
-                  value={formData.baseSalary}
-                  onChange={(e) =>
-                    setFormData({ ...formData, baseSalary: e.target.value })
-                  }
-                  className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-lg text-slate-100 focus:outline-none focus:border-emerald-500 font-bold text-sm"
-                  placeholder="4000"
-                />
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-slate-400 mb-1.5">
+                    المرتب الأساسي (ج.م):
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    value={formData.baseSalary}
+                    onChange={(e) =>
+                      setFormData({ ...formData, baseSalary: e.target.value })
+                    }
+                    className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-lg text-slate-100 focus:outline-none focus:border-emerald-500 font-bold text-sm"
+                    placeholder="4000"
+                  />
+                </div>
+
+                {/* 🎯 التعديل: حقل تعديل السلفة الجديد */}
+                <div>
+                  <label className="block text-xs font-medium text-slate-400 mb-1.5">
+                    رصيد السلف (ج.م):
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    value={formData.advanceBalance}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        advanceBalance: e.target.value,
+                      })
+                    }
+                    className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-lg text-red-400 focus:outline-none focus:border-red-500 font-bold text-sm"
+                    placeholder="0"
+                  />
+                </div>
               </div>
 
               <div>

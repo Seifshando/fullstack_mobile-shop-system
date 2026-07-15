@@ -2,7 +2,8 @@ import axios from 'axios';
 
 const api = axios.create({
   // بما أنك تشغل الفرونت من المتصفح، localhost:3000 هو الصحيح للاتصال بالباكيند
-  baseURL: 'http://localhost:3000', 
+  // baseURL: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000', 
+  baseURL: '/api',
   withCredentials: true,
 });
 

@@ -39,6 +39,11 @@ export default function FinancialPage() {
     reason: "",
   });
 
+  // حالات التعديل
+  const [isEditOpen, setIsEditOpen] = useState(false);
+  const [editingTx, setEditingTx] = useState<Transaction | null>(null);
+  const [editAmount, setEditAmount] = useState("");
+
   // 1. جلب سجل الخزنة والموظفين
   const fetchData = async () => {
     try {
@@ -94,12 +99,46 @@ export default function FinancialPage() {
     }
   };
 
+  // 1. إضافة دالة الحذف
+  const handleDelete = async (txId: string) => {
+    if (confirm("هل أنت متأكد من إلغاء هذه الحركة نهائياً؟")) {
+      await api.delete(`/financial/transaction/${txId}`);
+      fetchData();
+    }
+  };
+
+  // دالة فتح نافذة التعديل وتجهيز البيانات
+  const handleOpenEdit = (tx: Transaction) => {
+    setEditingTx(tx); // حفظ الحركة اللي هنعدلها
+    setEditAmount(tx.amount.toString()); // وضع الرقم القديم في الـ Input
+    setIsEditOpen(true); // فتح النافذة
+  };
+
+  // دالة إرسال التعديل للباك اند
+  const handleEditSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingTx) return;
+
+    try {
+      // إرسال الطلب للباك اند (تأكد إن الـ Route متوافق مع الباك اند عندك)
+      await api.patch(`/financial/transaction/${editingTx._id}`, { 
+        newAmount: Number(editAmount) 
+      });
+      
+      setIsEditOpen(false); // قفل النافذة
+      setEditingTx(null); // تفريغ الحركة
+      fetchData(); // تحديث الجدول والرصيد
+    } catch (err: any) {
+      alert(err.response?.data?.message || "فشل في تعديل الحركة!");
+    }
+  };
+
   // حساب إجمالي كاش الخزنة الحالي يدوياً سريعا للعرض
   const totalCash = history.reduce((acc, curr) => {
     return curr.type === "CASH_IN" ? acc + curr.amount : acc - curr.amount;
   }, 0);
 
-  return (
+ return (
     <div className="space-y-6" dir="rtl">
       {/* الـ Upper Dashboard Header */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -142,8 +181,7 @@ export default function FinancialPage() {
             📜 سجل حركات الخزنة والمالية
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            مراقبة حية لجميع الإيداعات والمصاريف والعمليات المالية الصادرة
-            والواردة.
+            مراقبة حية لجميع الإيداعات والمصاريف والعمليات المالية الصادرة والواردة.
           </p>
         </div>
 
@@ -165,6 +203,7 @@ export default function FinancialPage() {
                 <th className="p-4">المسؤول عن الحركة</th>
                 <th className="p-4">المستفيد</th>
                 <th className="p-4">السبب / البيان</th>
+                <th className="p-4 text-center">الإجراءات</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800 text-slate-300 text-sm">
@@ -203,6 +242,22 @@ export default function FinancialPage() {
                   </td>
                   <td className="p-4 text-xs text-slate-400 max-w-xs truncate">
                     {tx.reason || "بدون بيان"}
+                  </td>
+                  <td className="p-4 text-center">
+                    <button
+                      onClick={() => handleOpenEdit(tx)}
+                      className="text-indigo-400 hover:text-white ml-3 transition-colors"
+                      title="تعديل"
+                    >
+                      ✏️
+                    </button>
+                    <button
+                      onClick={() => handleDelete(tx._id)}
+                      className="text-red-400 hover:text-white transition-colors"
+                      title="حذف الحركة"
+                    >
+                      🗑️
+                    </button>
                   </td>
                 </tr>
               ))}
@@ -284,10 +339,7 @@ export default function FinancialPage() {
                   required
                   value={advanceData.employeeId}
                   onChange={(e) =>
-                    setAdvanceData({
-                      ...advanceData,
-                      employeeId: e.target.value,
-                    })
+                    setAdvanceData({ ...advanceData, employeeId: e.target.value })
                   }
                   className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-lg text-slate-100 text-sm focus:border-amber-500"
                 >
@@ -341,6 +393,46 @@ export default function FinancialPage() {
                   className="px-4 py-2 bg-amber-500 text-slate-950 rounded-lg hover:bg-amber-600"
                 >
                   تأكيد صرف السلفة
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ✏️ المودال الخاص بتعديل المبلغ */}
+      {isEditOpen && (
+        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+          <div className="bg-slate-900 border border-slate-800 w-full max-w-sm rounded-2xl shadow-2xl p-6 space-y-4">
+            <h2 className="text-xl font-bold text-indigo-400">
+              ✏️ تعديل قيمة الحركة المالية
+            </h2>
+            <form onSubmit={handleEditSubmit} className="space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-400 mb-1.5">
+                  المبلغ الجديد (ج.م):
+                </label>
+                <input
+                  type="number"
+                  required
+                  value={editAmount}
+                  onChange={(e) => setEditAmount(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-lg text-slate-100 font-bold focus:border-indigo-500 text-sm"
+                />
+              </div>
+              <div className="flex gap-2 justify-end pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsEditOpen(false)}
+                  className="px-4 py-2 border border-slate-800 text-slate-400 rounded-lg hover:bg-slate-800 text-sm"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-indigo-500 text-white rounded-lg hover:bg-indigo-600 text-sm"
+                >
+                  حفظ التعديل
                 </button>
               </div>
             </form>

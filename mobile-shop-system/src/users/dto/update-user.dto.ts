@@ -1,11 +1,4 @@
-import {
-  IsString,
-  IsOptional,
-  IsEnum,
-  MinLength,
-  IsNumber,
-  Min,
-} from 'class-validator';
+import { IsString, IsOptional, IsEnum, MinLength, IsNumber, Min } from 'class-validator';
 
 export class UpdateUserDto {
   @IsString()
@@ -32,10 +25,4 @@ export class UpdateUserDto {
   @IsOptional()
   @Min(0, { message: 'المرتب لا يمكن أن يكون بالسالب' })
   baseSalary?: number;
-
-  // 🎯 التعديل: السماح بتمرير رصيد السلف في التعديل
-  @IsNumber()
-  @IsOptional()
-  @Min(0, { message: 'رصيد السلف لا يمكن أن يكون بالسالب' })
-  advanceBalance?: number;
 }

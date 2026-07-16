@@ -70,6 +70,62 @@ async createAdvancePayment(dto: CreateAdvancedDto, adminId: string) {
     }
   }
 
+  // أضف هذه الدوال داخل FinancialService
+async updateTransaction(transactionId: string, newAmount: number) {
+  const session = await this.connection.startSession();
+  session.startTransaction();
+
+  try {
+    const tx = await this.transactionModel.findById(transactionId).session(session);
+    if (!tx) throw new NotFoundException('الحركة المالية غير موجودة!');
+
+    // إذا كانت سلفة، نعدل رصيد الموظف (الفرق بين المبلغ القديم والجديد)
+    if (tx.category === 'ADVANCE_PAYMENT' && tx.beneficiaryId) {
+      const diff = newAmount - tx.amount;
+      await this.userModel.findByIdAndUpdate(tx.beneficiaryId, {
+        $inc: { advanceBalance: diff }
+      }, { session });
+    }
+
+    tx.amount = newAmount;
+    await tx.save({ session });
+
+    await session.commitTransaction();
+    return { message: 'تم تحديث الحركة بنجاح 🔄' };
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    session.endSession();
+  }
+}
+
+async deleteTransaction(transactionId: string) {
+  const session = await this.connection.startSession();
+  session.startTransaction();
+
+  try {
+    const tx = await this.transactionModel.findById(transactionId).session(session);
+    if (!tx) throw new NotFoundException('الحركة المالية غير موجودة!');
+
+    // إذا كانت سلفة، نصفر قيمتها من رصيد الموظف
+    if (tx.category === 'ADVANCE_PAYMENT' && tx.beneficiaryId) {
+      await this.userModel.findByIdAndUpdate(tx.beneficiaryId, {
+        $inc: { advanceBalance: -tx.amount }
+      }, { session });
+    }
+
+    await this.transactionModel.findByIdAndDelete(transactionId).session(session);
+    await session.commitTransaction();
+    return { message: 'تم إلغاء الحركة وحذفها بنجاح 🗑️' };
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    session.endSession();
+  }
+}
+
   // 📜 جلب سجل الخزنة بالكامل لعرضه في الفرونت إند
   async getHistory() {
     return await this.transactionModel

@@ -21,15 +21,14 @@ export class User {
   })
   role!: string;
 
-  // 🎯 الحقول المالية الجديدة
   @Prop({ type: Number, required: true, default: 0 })
-  baseSalary!: number; // المرتب الأساسي
+  baseSalary!: number;
 
   @Prop({ type: Number, required: true, default: 0 })
-  advanceBalance!: number; // رصيد السلف الحالي
+  advanceBalance!: number;
 
   @Prop({ type: Number, required: true, default: 0 })
-  totalSales!: number; // إجمالي مبيعات المندوب
+  totalSales!: number;
 }
 
 export const UserSchema = SchemaFactory.createForClass(User);

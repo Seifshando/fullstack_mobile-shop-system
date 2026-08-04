@@ -5,11 +5,11 @@ import { UsersService } from './users/users.service'; // استيراد الخد
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
-  app.setGlobalPrefix('api');
+  // app.setGlobalPrefix('api');
 
   // 🎯 تفعيل الـ CORS 
   app.enableCors({
-    origin: ['http://localhost:5000', "https://fullstack-mobile-shop-system-j4a1.vercel.app/"], 
+    origin: ['http://localhost:5000', 'http://localhost:3001', "https://fullstack-mobile-shop-system-j4a1.vercel.app/"], 
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
     credentials: true,
   });

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import api from "@/services/api";
 import { getErrorMessage } from "@/utils/error-handler";
 
-interface InvoiceItem {
+export interface InvoiceItem {
   _id: string;
   invoiceNumber: string;
   createdAt: string;

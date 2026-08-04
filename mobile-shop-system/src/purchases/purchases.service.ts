@@ -8,7 +8,7 @@ import { Model, Types } from 'mongoose';
 import { Purchase, PurchaseDocument } from './purchase.schema';
 import { Product, ProductDocument } from '../products/product.schema';
 import { CreatePurchaseDto } from './dto/create-purchase.dto';
-import { UpdatePurchaseDto } from './dto/update-purchase.dto';
+// import { UpdatePurchaseDto } from './dto/update-purchase.dto';
 
 @Injectable()
 export class PurchasesService {
@@ -17,11 +17,10 @@ export class PurchasesService {
     @InjectModel(Product.name) private productModel: Model<ProductDocument>,
   ) {}
   
-  async create(createPurchaseDto: CreatePurchaseDto): Promise<Purchase> {
+async create(createPurchaseDto: CreatePurchaseDto): Promise<Purchase> {
     const { productId, quantity, purchasePrice, supplierName } =
       createPurchaseDto;
 
-    // 1. التأكد أن المنتج موجود في الـ System أصلاً
     const product = await this.productModel.findById(productId);
     if (!product) {
       throw new NotFoundException(
@@ -29,32 +28,47 @@ export class PurchasesService {
       );
     }
 
-    // 2. حساب المعادلة الذكية لمتوسط سعر الشراء الجديد
     const currentQuantity = product.quantity;
     const currentPrice = product.purchasePrice;
+    const currentSellingPrice = product.sellingPrice;
+
+    // حساب هامش الربح القديم بالنسبة والتناسب أو الفرق الثابت
+    const oldProfitMargin = currentSellingPrice - currentPrice;
 
     const totalOldCost = currentQuantity * currentPrice;
     const totalNewCost = quantity * purchasePrice;
     const totalAllQuantity = currentQuantity + quantity;
 
+    if (totalAllQuantity <= 0) {
+      throw new BadRequestException('إجمالي الكمية في المخزن لا يمكن أن يكون صفراً أو سالباً.');
+    }
+
+    // 1. حساب متوسط سعر الشراء الجديد
     const newAveragePurchasePrice = Math.round(
       (totalOldCost + totalNewCost) / totalAllQuantity,
     );
 
-    // 🛡️ [شرط الأمان الجديد] تجميد العملية لو متوسط الشراء الجديد عدا أو تساوى مع سعر البيع الحالي
-    if (newAveragePurchasePrice >= product.sellingPrice) {
-      throw new BadRequestException(
-        `عفواً! متوسط سعر الشراء الجديد بعد التوريد سيكون (${newAveragePurchasePrice.toLocaleString('ar-EG')} ج.م) وهو أعلى من أو يساوي سعر البيع الحالي (${product.sellingPrice.toLocaleString('ar-EG')} ج.م). يرجى رفع سعر بيع الهاتف من إدارة المخزن أولاً لضمان هامش الربح!`,
-      );
+    // 2. تحديث سعر البيع تلقائياً بناءً على الشحنة الجديدة (عشان يعلى مع سعر الشراء ويحافظ على المكسب)
+    // هنزود سعر البيع بناءً على الزيادة الجديدة أو نحافظ على نفس هامش الربح الثابت
+    let newCalculatedSellingPrice = currentSellingPrice;
+    
+    if (purchasePrice > currentPrice) {
+      // لو سعر الشراء الجديد أعلى، نرفع سعر البيع تلقائياً بنفس الزيادة أو بنسبة هامش الربح
+      const priceDifference = purchasePrice - currentPrice;
+      newCalculatedSellingPrice = currentSellingPrice + priceDifference;
     }
 
-    // 3. تحديث المنتج في المخزن بعد تخطي الأمان بنجاح
+    // 🛡️ التأكد النهائي إن سعر البيع الجديد أكبر من سعر الشراء
+    if (newCalculatedSellingPrice <= newAveragePurchasePrice) {
+      newCalculatedSellingPrice = newAveragePurchasePrice + 1000; // هامش أمان أدنى 1000 جنيه مثلاً
+    }
+
+    // تحديث المنتج في المخزن بالأسعار الجديدة (شراء + بيع)
     product.quantity = totalAllQuantity;
     product.purchasePrice = newAveragePurchasePrice;
-
+    product.sellingPrice = newCalculatedSellingPrice; // 🚀 تحديث سعر البيع تلقائياً
     await product.save();
 
-    // 4. تسجيل فاتورة المشتريات
     const purchaseNumber = `PUR-${Date.now()}`;
     const totalCost = quantity * purchasePrice;
 
@@ -69,6 +83,7 @@ export class PurchasesService {
 
     return await newPurchase.save();
   }
+
   async findAll(): Promise<Purchase[]> {
     return await this.purchaseModel.find().populate('productId').exec();
   }
@@ -99,8 +114,9 @@ export class PurchasesService {
       throw new NotFoundException('المنتج المرتبط بهذه الحركة غير موجود!');
     }
 
-    // تعديل الكمية وسعر الشراء
     const oldQuantity = purchase.quantity;
+    const oldPrice = purchase.purchasePrice;
+
     const newQuantity =
       updatePurchaseDto.quantity !== undefined
         ? updatePurchaseDto.quantity
@@ -108,25 +124,40 @@ export class PurchasesService {
     const newPrice =
       updatePurchaseDto.purchasePrice !== undefined
         ? updatePurchaseDto.purchasePrice
-        : purchase.purchasePrice;
+        : oldPrice;
 
-    if (updatePurchaseDto.quantity !== undefined) {
-      const quantityDifference = newQuantity - oldQuantity;
-
-      // لو التعديل هينقص من المخزن، نتأكد إن المخزن فيه كمية كافية للتنقيص
-      if (
-        quantityDifference < 0 &&
-        product.quantity < Math.abs(quantityDifference)
-      ) {
-        throw new BadRequestException(
-          'لا يمكن تقليل كمية المشتريات لأن الكمية الحالية في المخزن مكشوفة ولا تسمح!',
-        );
-      }
-
-      product.quantity += quantityDifference;
+    // حساب التغيرات وإرجاع المخزن لحالته الأصلية مؤقتاً لعكس التعديل بدقة
+    const tempQuantityBeforeThisPurchase = product.quantity - oldQuantity;
+    
+    if (tempQuantityBeforeThisPurchase + newQuantity < 0) {
+      throw new BadRequestException(
+        'لا يمكن تحديث الكمية لأن الكمية الناتجة في المخزن ستصبح بالسالب!',
+      );
     }
 
-    // تحديث البيانات جوه حركة الشراء
+    // حساب إجمالي التكلفة بدون هذه الفتحة القديمة
+    const totalCostWithoutThisPurchase = (product.quantity * product.purchasePrice) - (oldQuantity * oldPrice);
+    const totalCostWithNewPurchase = totalCostWithoutThisPurchase + (newQuantity * newPrice);
+    const finalTotalQuantity = tempQuantityBeforeThisPurchase + newQuantity;
+
+    let recalculatedAveragePrice = product.purchasePrice;
+    if (finalTotalQuantity > 0) {
+      recalculatedAveragePrice = Math.round(totalCostWithNewPurchase / finalTotalQuantity);
+    }
+
+    // فحص الأمان للربحية
+    if (recalculatedAveragePrice >= product.sellingPrice) {
+      throw new BadRequestException(
+        `عفواً! التعديل سيجعل متوسط سعر الشراء (${recalculatedAveragePrice.toLocaleString('ar-EG')} ج.م) أعلى من أو مساوياً لسعر البيع (${product.sellingPrice.toLocaleString('ar-EG')} ج.م).`,
+      );
+    }
+
+    // تحديث بيانات المنتج نهائياً
+    product.quantity = finalTotalQuantity;
+    product.purchasePrice = recalculatedAveragePrice;
+    await product.save();
+
+    // تحديث حركة الشراء نفسها
     purchase.quantity = newQuantity;
     purchase.purchasePrice = newPrice;
     purchase.totalCost = newQuantity * newPrice;
@@ -135,13 +166,6 @@ export class PurchasesService {
       purchase.supplierName = updatePurchaseDto.supplierName;
     }
 
-    // إعادة حساب متوسط السعر في المخزن بشكل سريع ومبسط بناء على التعديل الجديد
-    if (product.quantity > 0) {
-      // حسبة تقريبية لتحديث السعر المتوسط في المخزن بعد التعديل
-      product.purchasePrice = newPrice;
-    }
-
-    await product.save();
     return await purchase.save();
   }
 
@@ -153,7 +177,6 @@ export class PurchasesService {
       );
     }
 
-    // تنقيص الكمية من المخزن لأننا ألغينا الشراء
     const product = await this.productModel.findById(purchase.productId);
     if (product) {
       if (product.quantity < purchase.quantity) {
@@ -161,11 +184,22 @@ export class PurchasesService {
           'لا يمكن حذف حركة المشتريات لأن الكمية الحالية في المخزن أقل من الكمية المراد إلغاؤها!',
         );
       }
-      product.quantity -= purchase.quantity;
+
+      // إعادة حساب المتوسط بدقة عند حذف الشحنة
+      const remainingQuantity = product.quantity - purchase.quantity;
+      if (remainingQuantity > 0) {
+        const totalOldValuation = product.quantity * product.purchasePrice;
+        const removedValuation = purchase.quantity * purchase.purchasePrice;
+        product.purchasePrice = Math.round((totalOldValuation - removedValuation) / remainingQuantity);
+      } else {
+        product.purchasePrice = 0;
+      }
+
+      product.quantity = remainingQuantity;
       await product.save();
     }
 
     await this.purchaseModel.findByIdAndDelete(id).exec();
-    return { message: 'تم حذف حركة المشتريات وتحديث المخزن تلقائياً' };
+    return { message: 'تم حذف حركة المشتريات وتحديث المخزن وتكلفته بدقة بنجاح' };
   }
 }

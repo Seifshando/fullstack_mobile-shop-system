@@ -6,22 +6,44 @@ export type TransactionDocument = Transaction & Document;
 @Schema({ timestamps: true })
 export class Transaction {
   @Prop({ type: String, required: true, enum: ['CASH_IN', 'CASH_OUT'] })
-  type!: 'CASH_IN' | 'CASH_OUT'; // 👈 ضفنا !
+  type!: 'CASH_IN' | 'CASH_OUT';
 
-  @Prop({ type: String, required: true, enum: ['SALES', 'SUPPLIER_PAYMENT', 'ADVANCE_PAYMENT', 'EXPENSES'] })
-  category!: 'SALES' | 'SUPPLIER_PAYMENT' | 'ADVANCE_PAYMENT' | 'EXPENSES'; // 👈 ضفنا !
+  // 🆕 أضفنا EXTERNAL_DEPOSIT (إيداع مش له علاقة بالمبيعات) و GENERAL_EXPENSE (مصروف عام مش سلفة)
+  @Prop({
+    type: String,
+    required: true,
+    enum: [
+      'SALES',
+      'SUPPLIER_PAYMENT',
+      'ADVANCE_PAYMENT',
+      'EXPENSES',
+      'EXTERNAL_DEPOSIT',
+      'GENERAL_EXPENSE',
+    ],
+  })
+  category!:
+    | 'SALES'
+    | 'SUPPLIER_PAYMENT'
+    | 'ADVANCE_PAYMENT'
+    | 'EXPENSES'
+    | 'EXTERNAL_DEPOSIT'
+    | 'GENERAL_EXPENSE';
 
   @Prop({ type: Number, required: true, min: 0 })
-  amount!: number; // 👈 ضفنا !
+  amount!: number;
 
   @Prop({ type: Types.ObjectId, ref: 'User', required: false })
-  beneficiaryId?: Types.ObjectId; 
+  beneficiaryId?: Types.ObjectId;
 
   @Prop({ type: Types.ObjectId, ref: 'User', required: true })
-  performedById!: Types.ObjectId; // 👈 ضفنا !
+  performedById!: Types.ObjectId;
 
   @Prop({ type: String, required: true })
-  reason!: string; // 👈 ضفنا !
+  reason!: string;
+
+  // 🆕 مصدر الإيداع (نقدي / انستاباي / فودافون كاش / تاني) - اختياري
+  @Prop({ type: String, required: false })
+  source?: string;
 }
 
 export const TransactionSchema = SchemaFactory.createForClass(Transaction);

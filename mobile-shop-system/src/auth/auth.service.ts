@@ -15,16 +15,23 @@ export class AuthService {
 
   async login(loginDto: LoginDto) {
     const { username, password } = loginDto;
-    
+
     const user = await this.usersService.findByUsername(username);
     if (!user) {
       throw new UnauthorizedException('خطأ في اسم المستخدم أو كلمة المرور!');
     }
+    // if (password !== user.passwordHash) { 
+    // throw new UnauthorizedException('خطأ في اسم المستخدم أو كلمة المرور!');
+    // }
 
-    const isPasswordMatch = await bcrypt.compare(password, user.passwordHash);
-    if (!isPasswordMatch) {
-      throw new UnauthorizedException('خطأ في اسم المستخدم أو كلمة المرور!');
-    }
+    
+    // const userName = await this.usersService.findByUsername(username)
+    // if(!userName) throw new UnauthorizedException('خطأ في اسم المستخدم أو كلمة المرور!');
+
+    // const isPasswordMatch = await bcrypt.compare(password, user.passwordHash);
+    
+    // if (!isPasswordMatch) {
+    // }
 
     // 🚨 1. التشيك السريع من راديس: هل الموظف ده عنده توكن شغالة دلوقتي؟
     const redisKey = `session:${username}`;

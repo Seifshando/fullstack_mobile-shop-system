@@ -8,31 +8,34 @@ import { Model, Types, Connection } from 'mongoose';
 import { Transaction, TransactionDocument } from './schema/transaction.schema';
 import { CreateAdvancedDto } from './dto/create-advance.dto';
 import { CreateCashInDto } from './dto/create-cash-in.dto';
+import { CreateExpenseDto } from './dto/create-expense.dto';
+import { UpdateTransactionDto } from './dto/update-transaction.dto';
 import { User, UserDocument } from 'src/users/user.schema';
+import { Sale, SaleDocument } from 'src/sales/sale.schema';
 
 @Injectable()
 export class FinancialService {
   constructor(
     @InjectModel(Transaction.name)
     private transactionModel: Model<TransactionDocument>,
-    @InjectModel(User.name) // 🎯 التعديل الصح لحقن الموديل بدون مشاكل
+    @InjectModel(User.name)
     private userModel: Model<UserDocument>,
-    @InjectConnection() private readonly connection: Connection, // 🔒 للعمليات المعقدة (Transactions)
+    @InjectModel(Sale.name) // 🆕 محتاجينه عشان الجرد يحسب المبيعات في نفس الفترة
+    private saleModel: Model<SaleDocument>,
+    @InjectConnection() private readonly connection: Connection,
   ) {}
-async createAdvancePayment(dto: CreateAdvancedDto, adminId: string) {
+
+  async createAdvancePayment(dto: CreateAdvancedDto, adminId: string) {
     try {
-      // 1. التأكد أولاً أن الموظف موجود بالسيستم قبل صرف أي قرش
       const employee = await this.userModel.findById(dto.employeeId).exec();
       if (!employee) {
         throw new NotFoundException('الموظف المستهدف غير موجود بالنظام!');
       }
 
-      // 2. تحديث رصيد السلف للموظف أولاً
       await this.userModel.findByIdAndUpdate(dto.employeeId, {
         $inc: { advanceBalance: dto.amount },
       }).exec();
 
-      // 3. تسجيل حركة الصرف بالتفصيل في جدول الحركات المالية
       const transaction = await this.transactionModel.create({
         type: 'CASH_OUT',
         category: 'ADVANCE_PAYMENT',
@@ -51,12 +54,34 @@ async createAdvancePayment(dto: CreateAdvancedDto, adminId: string) {
     }
   }
 
+  // 🆕 مصروف عام مش مرتبط بموظف
+  async createExpense(dto: CreateExpenseDto, adminId: string) {
+    try {
+      const transaction = await this.transactionModel.create({
+        type: 'CASH_OUT',
+        category: 'GENERAL_EXPENSE',
+        amount: dto.amount,
+        performedById: new Types.ObjectId(adminId),
+        reason: dto.reason,
+      });
+
+      return {
+        message: 'تم تسجيل المصروف وخصمه من الخزنة بنجاح 💸',
+        transaction,
+      };
+    } catch (error) {
+      throw error;
+    }
+  }
+
   async createCashIn(dto: CreateCashInDto, adminId: string) {
     try {
       const transaction = await this.transactionModel.create({
         type: 'CASH_IN',
-        category: 'SALES', // أو أي تصنيف إيداع آخر حسب الحركة
+        // 🆕 بدل ما كانت مصنفة SALES غلط (الإيداع ده مش من نظام المبيعات أصلاً)
+        category: 'EXTERNAL_DEPOSIT',
         amount: dto.amount,
+        source: dto.source || 'نقدي',
         performedById: new Types.ObjectId(adminId),
         reason: dto.reason,
       });
@@ -70,69 +95,125 @@ async createAdvancePayment(dto: CreateAdvancedDto, adminId: string) {
     }
   }
 
-  // أضف هذه الدوال داخل FinancialService
-async updateTransaction(transactionId: string, newAmount: number) {
-  const session = await this.connection.startSession();
-  session.startTransaction();
-
-  try {
-    const tx = await this.transactionModel.findById(transactionId).session(session);
+  // 🆕 موحّدة: تقدر تعدل المبلغ و/أو السبب و/أو المصدر
+  async updateTransaction(transactionId: string, dto: UpdateTransactionDto) {
+    const tx = await this.transactionModel.findById(transactionId);
     if (!tx) throw new NotFoundException('الحركة المالية غير موجودة!');
 
-    // إذا كانت سلفة، نعدل رصيد الموظف (الفرق بين المبلغ القديم والجديد)
-    if (tx.category === 'ADVANCE_PAYMENT' && tx.beneficiaryId) {
-      const diff = newAmount - tx.amount;
-      await this.userModel.findByIdAndUpdate(tx.beneficiaryId, {
-        $inc: { advanceBalance: diff }
-      }, { session });
+    if (dto.amount !== undefined) {
+      const oldAmount = tx.amount || 0;
+      const numericNewAmount = Number(dto.amount);
+
+      if (isNaN(numericNewAmount)) {
+        throw new BadRequestException('يجب إدخال مبلغ صحيح!');
+      }
+
+      // لو سلفة، نعدّل رصيد الموظف بالفرق
+      if (tx.category === 'ADVANCE_PAYMENT' && tx.beneficiaryId) {
+        const diff = numericNewAmount - oldAmount;
+        await this.userModel.findByIdAndUpdate(tx.beneficiaryId, {
+          $inc: { advanceBalance: diff },
+        });
+      }
+
+      tx.amount = numericNewAmount;
     }
 
-    tx.amount = newAmount;
-    await tx.save({ session });
+    if (dto.reason !== undefined) {
+      tx.reason = dto.reason;
+    }
 
-    await session.commitTransaction();
-    return { message: 'تم تحديث الحركة بنجاح 🔄' };
-  } catch (error) {
-    await session.abortTransaction();
-    throw error;
-  } finally {
-    session.endSession();
+    if (dto.source !== undefined) {
+      tx.source = dto.source;
+    }
+
+    await tx.save();
+
+    return { message: 'تم تحديث الحركة بنجاح 🔄', transaction: tx };
   }
-}
 
-async deleteTransaction(transactionId: string) {
-  const session = await this.connection.startSession();
-  session.startTransaction();
-
-  try {
-    const tx = await this.transactionModel.findById(transactionId).session(session);
+  async deleteTransaction(transactionId: string) {
+    const tx = await this.transactionModel.findById(transactionId);
     if (!tx) throw new NotFoundException('الحركة المالية غير موجودة!');
 
-    // إذا كانت سلفة، نصفر قيمتها من رصيد الموظف
     if (tx.category === 'ADVANCE_PAYMENT' && tx.beneficiaryId) {
       await this.userModel.findByIdAndUpdate(tx.beneficiaryId, {
-        $inc: { advanceBalance: -tx.amount }
-      }, { session });
+        $inc: { advanceBalance: -tx.amount },
+      });
     }
 
-    await this.transactionModel.findByIdAndDelete(transactionId).session(session);
-    await session.commitTransaction();
+    await this.transactionModel.findByIdAndDelete(transactionId);
+
     return { message: 'تم إلغاء الحركة وحذفها بنجاح 🗑️' };
-  } catch (error) {
-    await session.abortTransaction();
-    throw error;
-  } finally {
-    session.endSession();
   }
-}
 
-  // 📜 جلب سجل الخزنة بالكامل لعرضه في الفرونت إند
   async getHistory() {
     return await this.transactionModel
       .find()
-      .populate('performedById', 'name username') // جلب بيانات الآدمن/الكاشير اللي عمل الحركة
-      .populate('beneficiaryId', 'name username') // جلب بيانات الموظف (لو سلفة)
-      .sort({ createdAt: -1 }) // من الأحدث للأقدم
+      .populate('performedById', 'name username')
+      .populate('beneficiaryId', 'name username')
+      .sort({ createdAt: -1 })
       .exec();
+  }
+
+  // 🆕 الجرد: يومي / أسبوعي / شهري / فترة مخصصة (بيتحدد من الفرونت بالـ startDate و endDate)
+  async getReport(startDate?: string, endDate?: string) {
+    const dateFilter: any = {};
+    if (startDate || endDate) {
+      dateFilter.createdAt = {};
+      if (startDate) {
+        const start = new Date(startDate);
+        start.setHours(0, 0, 0, 0);
+        dateFilter.createdAt.$gte = start;
+      }
+      if (endDate) {
+        const end = new Date(endDate);
+        end.setHours(23, 59, 59, 999);
+        dateFilter.createdAt.$lte = end;
+      }
+    }
+
+    const transactions = await this.transactionModel
+      .find(dateFilter)
+      .populate('performedById', 'name username')
+      .populate('beneficiaryId', 'name username')
+      .sort({ createdAt: -1 })
+      .exec();
+
+    const sales = await this.saleModel.find(dateFilter).exec();
+
+    const totalSales = sales.reduce((sum, s) => sum + s.finalAmount, 0);
+
+    const totalExternalDeposits = transactions
+      .filter((t) => t.type === 'CASH_IN')
+      .reduce((sum, t) => sum + t.amount, 0);
+
+    const totalAdvances = transactions
+      .filter((t) => t.type === 'CASH_OUT' && t.category === 'ADVANCE_PAYMENT')
+      .reduce((sum, t) => sum + t.amount, 0);
+
+    const totalGeneralExpenses = transactions
+      .filter((t) => t.type === 'CASH_OUT' && t.category === 'GENERAL_EXPENSE')
+      .reduce((sum, t) => sum + t.amount, 0);
+
+    const totalCashOut = totalAdvances + totalGeneralExpenses;
+    const netCashMovement = totalExternalDeposits - totalCashOut;
+
+    return {
+      period: {
+        startDate: startDate || null,
+        endDate: endDate || null,
+      },
+      summary: {
+        totalSales,
+        totalExternalDeposits,
+        totalAdvances,
+        totalGeneralExpenses,
+        totalCashOut,
+        netCashMovement,
+        transactionsCount: transactions.length,
+      },
+      transactions,
+    };
   }
 }

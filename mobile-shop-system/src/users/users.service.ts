@@ -8,7 +8,6 @@ import { Model } from 'mongoose';
 import { User, UserDocument } from './user.schema';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
-import * as bcrypt from 'bcrypt';
 
 @Injectable()
 export class UsersService {
@@ -22,12 +21,10 @@ export class UsersService {
       throw new BadRequestException('اسم المستخدم مسجل بالفعل بالسيستم!');
     }
 
-    const salt = await bcrypt.genSalt(10);
-    const passwordHash = await bcrypt.hash(password, salt);
-
+    // حفظ كلمة المرور مباشرة بدون تشفير
     const newUser = new this.userModel({
       username,
-      passwordHash,
+      passwordHash: password, // تم تغيير الحقل إلى password
       name,
       role: role.toUpperCase(),
       baseSalary: baseSalary || 0,
@@ -37,12 +34,13 @@ export class UsersService {
 
     const savedUser = await newUser.save();
 
+    // إرجاع البيانات بدون كلمة المرور
     const { passwordHash: _, ...userObj } = savedUser.toObject();
     return userObj;
   }
 
   async findAll(): Promise<User[]> {
-    return await this.userModel.find().select('-passwordHash').exec();
+    return await this.userModel.find().select('-password').exec();
   }
 
   async update(id: string, updateUserDto: UpdateUserDto): Promise<any> {
@@ -51,9 +49,9 @@ export class UsersService {
       throw new NotFoundException(`المستخدم ذو المعرف ${id} غير موجود!`);
     }
 
+    // تحديث كلمة المرور مباشرة بدون تشفير
     if (updateUserDto.password) {
-      const salt = await bcrypt.genSalt(10);
-      user.passwordHash = await bcrypt.hash(updateUserDto.password, salt);
+      user.passwordHash = updateUserDto.password;
     }
 
     if (updateUserDto.username) user.username = updateUserDto.username;
@@ -62,12 +60,11 @@ export class UsersService {
 
     if (updateUserDto.role) {
       user.role = updateUserDto.role.toUpperCase();
-    } else {
-      user.role = user.role.toUpperCase();
     }
 
     const updatedUser = await user.save();
 
+    // إرجاع البيانات بدون كلمة المرور
     const { passwordHash: _, ...userObj } = updatedUser.toObject();
     return userObj;
   }

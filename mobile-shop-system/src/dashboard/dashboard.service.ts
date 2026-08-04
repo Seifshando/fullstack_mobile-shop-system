@@ -20,17 +20,14 @@ export class DashboardService {
   ) {}
 
   async getSummary(startDate?: string, endDate?: string) {
-    // 1. بناء فلاتر التاريخ
     const dateFilter: any = {};
     if (startDate || endDate) {
       dateFilter.createdAt = {};
-
       if (startDate) {
         const start = new Date(startDate);
         start.setHours(0, 0, 0, 0);
         dateFilter.createdAt.$gte = start;
       }
-
       if (endDate) {
         const end = new Date(endDate);
         end.setHours(23, 59, 59, 999);
@@ -38,29 +35,32 @@ export class DashboardService {
       }
     }
 
-    // 2. جلب البيانات
     const sales = await this.saleModel.find(dateFilter).exec();
     const returns = await this.returnModel.find(dateFilter).exec();
     const products = await this.productModel.find().exec();
     const transactions = await this.transactionModel.find(dateFilter).exec();
 
-    // 3. حساب إجمالي المبيعات الصافية (بعد خصم المرتجعات التي تمت في ReturnsService)
     const totalSalesAmount = sales.reduce(
       (sum, sale) => sum + sale.finalAmount,
       0,
     );
 
-    // 4. حساب إجمالي السلف والمصروفات
+    // 🆕 قسّمنا السلف عن المصروف العام عشان يبقى واضح في التقرير
     const totalAdvancesAmount = transactions
       .filter((t) => t.type === 'CASH_OUT' && t.category === 'ADVANCE_PAYMENT')
       .reduce((sum, t) => sum + t.amount, 0);
 
-    // 5. حساب إجمالي الإيداعات
+    const totalGeneralExpensesAmount = transactions
+      .filter((t) => t.type === 'CASH_OUT' && t.category === 'GENERAL_EXPENSE')
+      .reduce((sum, t) => sum + t.amount, 0);
+
+    // 🆕 إجمالي كل حركات الصرف (سلف + مصاريف عامة) عشان الحسبة الرئيسية تبقى صح
+    const totalCashOutAmount = totalAdvancesAmount + totalGeneralExpensesAmount;
+
     const totalExternalDepositAmount = transactions
       .filter((t) => t.type === 'CASH_IN')
       .reduce((sum, t) => sum + t.amount, 0);
 
-    // 6. حساب بيانات المخزن
     const totalStockValue = products.reduce(
       (sum, prod) => sum + prod.quantity * prod.purchasePrice,
       0,
@@ -70,7 +70,6 @@ export class DashboardService {
       0,
     );
 
-    // 7. حساب صافي الأرباح
     let totalNetProfit = 0;
     sales.forEach((sale) => {
       sale.items.forEach((item) => {
@@ -86,7 +85,6 @@ export class DashboardService {
       totalNetProfit -= sale.discount;
     });
 
-    // 8. أداء البائعين
     const sellerReport: { [key: string]: number } = {};
     sales.forEach((sale) => {
       if (sale.sellerName) {
@@ -104,7 +102,6 @@ export class DashboardService {
 
     const totalRefunded = returns.reduce((sum, r) => sum + r.refundAmount, 0);
 
-    // 9. التقرير النهائي (تم تعديل معادلة totalCashInHand)
     return {
       filterApplied: {
         startDate: startDate || 'All Time',
@@ -113,15 +110,14 @@ export class DashboardService {
       financials: {
         totalSalesRevenue: totalSalesAmount,
         totalAdvancesPaid: totalAdvancesAmount,
+        totalGeneralExpenses: totalGeneralExpensesAmount, // 🆕
+        totalCashOut: totalCashOutAmount, // 🆕
         totalExternalDeposit: totalExternalDepositAmount,
-        
-        // 🧮 الحسبة الجديدة: المبيعات (المعدلة) + الإيداعات - السلف
-        // ملاحظة: الـ totalRefunded تم خصمه بالفعل من الـ totalSalesRevenue في الـ ReturnsService
+
+        // 🧮 عدّلنا الحسبة عشان تخصم المصروف العام كمان مش السلف بس
         totalCashInHand:
-          totalSalesAmount +
-          totalExternalDepositAmount -
-          totalAdvancesAmount,
-          
+          totalSalesAmount + totalExternalDepositAmount - totalCashOutAmount,
+
         totalNetProfit: Math.max(0, totalNetProfit),
         totalStockValue: totalStockValue,
       },
